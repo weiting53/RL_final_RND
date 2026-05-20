@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run Standard ICM and VW-ICM side-by-side, then compare.
+# For the four-way ICM/RND comparison, use scripts/compare_all.sh.
 set -e
 
-PYTHON=/opt/homebrew/Caskroom/miniconda/base/envs/icm/bin/python
+PYTHON=${PYTHON:-python}
 
 echo "=== Training Standard ICM ==="
 $PYTHON train.py --config configs/minigrid_standard_icm.yaml

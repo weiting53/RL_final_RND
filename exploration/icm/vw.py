@@ -3,7 +3,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, Tuple
 
-from .running_stats import EMAVariance
+from ..running_stats import EMAVariance
 
 
 class VWICM(nn.Module):

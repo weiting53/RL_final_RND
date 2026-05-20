@@ -5,7 +5,7 @@ import numpy as np
 from typing import Any, Dict, Optional, Tuple
 
 from .base import BaseAlgorithm
-from icm.running_stats import RunningMeanStd
+from exploration.running_stats import RunningMeanStd
 
 
 class ActorCritic(nn.Module):
@@ -54,10 +54,11 @@ class ActorCritic(nn.Module):
 
 
 class PPO(BaseAlgorithm):
-    """PPO with optional ICM-based intrinsic reward augmentation.
+    """PPO with optional exploration-based intrinsic reward augmentation.
 
     Supports discrete and continuous action spaces.
-    ICM module is treated as a plug-in: pass any StandardICM or VWICM instance.
+    The exploration module is treated as a plug-in with the same forward
+    interface as the ICM and RND implementations in ``exploration/``.
     """
 
     def __init__(
@@ -78,6 +79,9 @@ class PPO(BaseAlgorithm):
         normalize_intrinsic: bool = True,
         device: str = "cpu",
     ):
+        lr = float(lr)
+        icm_lr = float(icm_lr)
+
         self.ac = actor_critic.to(device)
         self.icm = icm.to(device) if icm is not None else None
         self.device = device
@@ -93,14 +97,27 @@ class PPO(BaseAlgorithm):
         self.normalize_intrinsic = normalize_intrinsic
         self._intr_rms = RunningMeanStd() if normalize_intrinsic else None
 
-        # Collect unique parameters (encoder is shared between ac and icm)
+        # Collect unique parameters. The actor-critic encoder may be shared
+        # with ICM, while RND owns independent predictor parameters. Keep the
+        # curiosity module on its configured learning rate when possible.
         seen = set()
-        params = []
-        for p in list(actor_critic.parameters()) + (list(icm.parameters()) if icm is not None else []):
-            if id(p) not in seen:
+        ac_params = []
+        for p in actor_critic.parameters():
+            if p.requires_grad and id(p) not in seen:
                 seen.add(id(p))
-                params.append(p)
-        self.optimizer = torch.optim.Adam(params, lr=lr)
+                ac_params.append(p)
+
+        param_groups = [{"params": ac_params, "lr": lr}]
+        if icm is not None:
+            icm_params = []
+            for p in icm.parameters():
+                if p.requires_grad and id(p) not in seen:
+                    seen.add(id(p))
+                    icm_params.append(p)
+            if icm_params:
+                param_groups.append({"params": icm_params, "lr": icm_lr})
+
+        self.optimizer = torch.optim.Adam(param_groups)
 
     # ------------------------------------------------------------------
     # Rollout collection

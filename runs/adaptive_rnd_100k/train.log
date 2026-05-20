@@ -1,0 +1,2 @@
+10:15:52  === Training start: RND_ADAPTIVE | MiniGrid-MultiRoom-N4-S5-v1 ===
+10:15:52  steps     | success% | ep_ret  | pg_loss | icm_loss | intr_rew | coeff | rnd_step | resets

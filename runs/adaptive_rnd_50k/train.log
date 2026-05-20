@@ -1,0 +1,9 @@
+10:15:21  === Training start: RND_ADAPTIVE | MiniGrid-MultiRoom-N4-S5-v1 ===
+10:15:21  steps     | success% | ep_ret  | pg_loss | icm_loss | intr_rew | coeff | rnd_step | resets
+10:51:11  === Training start: RND_ADAPTIVE | MiniGrid-MultiRoom-N4-S5-v1 ===
+10:51:11  steps     | success% | ep_ret  | pg_loss | icm_loss | intr_rew | coeff | rnd_step | resets
+10:51:13        128 |     nan% |     nan |  0.0419 |   0.0123 |  0.02327 | 0.01000 |      128 |      0
+10:51:27      1,408 |     nan% |     nan | -0.0002 |   0.0001 |  0.00167 | 0.01000 |     1408 |      0
+10:51:43      2,688 |     nan% |     nan | -0.0020 |   0.0000 |  0.00008 | 0.01000 |     2688 |      0
+10:51:58      3,968 |     nan% |     nan | -0.0005 |   0.0000 |  0.00006 | 0.01000 |     3968 |      0
+10:52:15      5,248 |     nan% |     nan | -0.0011 |   0.0000 |  0.00007 | 0.01000 |     5248 |      0
