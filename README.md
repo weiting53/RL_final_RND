@@ -1,12 +1,24 @@
 # RL Exploration Framework
 
+This project compares intrinsic-reward exploration methods on MiniGrid with PPO.
+The main experiment is Standard RND vs Adaptive RND on
+`MiniGrid-MultiRoom-N2-S4-v0`.
+
 ## Motivation
 
-Standard RND suffers from **novelty collapse**: the predictor network converges to the target too quickly, intrinsic reward approaches zero, and the agent stops exploring prematurely. This is especially harmful in sparse-reward environments where extrinsic signal is rare early in training.
+Standard RND can suffer from novelty collapse: the predictor network learns to
+match the fixed target network on visited states, prediction error decreases, and
+the intrinsic reward signal becomes weak. In sparse-reward tasks, this can reduce
+exploration before the agent reliably discovers useful states.
 
-**Adaptive RND** addresses this by periodically resetting a fraction of the predictor network weights (`reset_ratio=0.5`). The reset forces prediction error to rise again, refreshing the exploration bonus without discarding all learned representations. The key design tension is the intrinsic coefficient: too large and the refreshed bonus overwhelms the policy; too small and exploration collapses anyway.
+We propose Adaptive RND, which periodically reinitializes the last linear
+layer(s) of the RND predictor head. This partial reset restores prediction error
+for previously familiar states while preserving lower-level representations
+learned by the shared encoder and early predictor layers.
 
-This project identifies the coefficient range where Adaptive RND outperforms Standard RND on `MiniGrid-MultiRoom-N2-S4-v0` with PPO.
+In the default setting used here, `reset_ratio=0.5` resets the final linear layer
+of the three-layer predictor head. The target network remains frozen, and the
+predictor encoder is not reset.
 
 ## Project Structure
 
@@ -42,8 +54,8 @@ RL_final/
 
 ## Main Result: Multi-Seed Comparison
 
-The strongest result is the 3-seed comparison between Standard RND and the tuned
-Adaptive RND setting. Both methods use observation normalization, the same PPO
+The main result is a 3-seed comparison between Standard RND and a tuned Adaptive
+RND configuration. Both methods use observation normalization, the same PPO
 settings, the same environment, and 300k training steps.
 
 | Method | Seeds | Intrinsic coeff | Reset interval | Reset ratio | Final success rate | First success step |
@@ -51,26 +63,40 @@ settings, the same environment, and 300k training steps.
 | Standard RND + obs norm | 0, 1, 2 | `0.01` | - | - | `100.0 +/- 0.0%` | `8533.3 +/- 9570.4` |
 | Adaptive RND + obs norm | 0, 1, 2 | `0.001` | `25000` | `0.5` | `100.0 +/- 0.0%` | `1536.0 +/- 1221.0` |
 
-Takeaway: both methods solve the task across seeds 0, 1, and 2, but the tuned
-Adaptive RND setting reaches first success earlier on average.
+Interpretation: Adaptive RND improves early exploration efficiency in this
+small-scale MiniGrid setting, as measured by first-success step, while achieving
+the same final success rate as Standard RND.
+
+This should be interpreted as a comparison between tuned configurations, not an
+identical-hyperparameter baseline. Adaptive RND changes the scale and persistence
+of intrinsic rewards, so it required a smaller intrinsic coefficient in this
+experiment.
 
 ## Multi-Seed Figures
 
-### First Success Step (Main Result)
+### First Success Step
 
 ![Multi-seed first success step mean and std](obsnorm_multiseed_first_success_mean_std.png)
 
-**This is the key comparison.** Lower = faster to first solve the task. Bar height is the mean across 3 seeds; error bar is ± 1 std; dots are individual seeds. Adaptive RND reaches first success ~5× faster on average (1536 vs 8533 steps) with much lower variance.
+This is the key comparison. Lower is better. Bar height is the mean across three
+seeds, and the error bar is one standard deviation. Adaptive RND reaches first
+success earlier on average in this setting.
 
 ### Intrinsic Reward Mean +/- Std
 
 ![Multi-seed intrinsic reward mean and std](obsnorm_multiseed_intrinsic_reward_mean_std.png)
 
-Raw intrinsic reward scale over training. Shows whether the exploration signal collapses, stays large, or is refreshed by adaptive resets. Vertical spikes in Adaptive RND correspond to predictor resets refreshing the novelty signal.
+This plot shows raw intrinsic reward scale over training. It helps diagnose
+whether the exploration signal collapses, stays large, or is refreshed by
+Adaptive RND resets.
 
-### Note on Success Rate Plot
+### Success Rate Mean +/- Std
 
-Both methods reach 100% final success rate across all seeds. The `success_rate` metric is only logged after enough episodes are collected (~step 6k), at which point both methods have already converged — so the time-series plot is flat at 1.0 and uninformative. The **First Success Step** bar chart above is the right metric to compare exploration speed.
+![Multi-seed success rate mean and std](obsnorm_multiseed_success_rate_mean_std.png)
+
+Both methods reach 100% final success rate across all three seeds. Since the
+logged success-rate metric appears only after enough episodes are collected, this
+time-series plot is less informative than first-success step for this task.
 
 The raw summary values are saved in:
 
@@ -89,9 +115,10 @@ the effect of intrinsic reward scale.
 | `adaptive_25k_obsnorm_n2_seed42` | Adaptive RND | `0.01` | yes | `0.0%` | never |
 | `adaptive_25k_obsnorm_n2_seed42_coeff001` | Adaptive RND | `0.001` | yes | `100.0%` | `63,744` |
 
-This suggests that Adaptive RND itself is not the problem. With observation
-normalization enabled, `intrinsic_coeff=0.01` can make the adaptive-reset setting
-too exploration-heavy. Reducing it to `0.001` produces a much more stable result.
+This suggests that the adaptive reset mechanism is sensitive to intrinsic reward
+scale. With observation normalization enabled, `intrinsic_coeff=0.01` made the
+adaptive-reset setting too exploration-heavy in this run. Reducing the
+coefficient to `0.001` produced a more stable result.
 
 ### Seed 42 Success Rate
 
@@ -109,28 +136,43 @@ too exploration-heavy. Reducing it to `0.001` produces a much more stable result
 
 ![Seed 42 relative intrinsic reward comparison](obsnorm_coeff_ablation_intrinsic_reward_relative.png)
 
-## Method Motivation
+## Method Details
 
 RND gives intrinsic reward based on prediction error. A fixed random target
 network maps observations to target features, and a predictor network learns to
-match those target features. Novel observations produce high prediction error,
+match those target features. Novel observations produce higher prediction error,
 so the agent receives a larger exploration bonus.
 
-However, the RND predictor can converge quickly. When the predictor becomes good
-at the visited state distribution, prediction error decreases and the novelty
-signal collapses. Once that happens, exploration pressure becomes weak and the
-agent may stop discovering useful states.
+Adaptive RND modifies this by periodically reinitializing the late linear layer(s)
+of the predictor projection head. The reset raises prediction error again without
+discarding the target network, the predictor encoder, or the earlier predictor
+head layers.
 
-Adaptive RND is motivated by this failure mode. It periodically resets part of
-the predictor weights, which raises prediction error again and refreshes the
-novelty signal. In this project, `reset_ratio=0.5` resets half of the predictor
-while keeping the other half intact. This is a compromise: preserve some learned
-structure, but inject enough fresh prediction error to keep exploration active.
+The intrinsic reward coefficient is important. If it is too high, the refreshed
+novelty signal can dominate the task reward and destabilize learning. In this
+project, the tuned Adaptive RND result uses `intrinsic_coeff=0.001`.
 
-The intrinsic reward coefficient still matters. If the coefficient is too high,
-the refreshed novelty signal can dominate the extrinsic task reward. The tuned
-setting uses `intrinsic_coeff=0.001`, which keeps the reset benefit while avoiding
-overpowering PPO's task-learning signal.
+## Limitations
+
+This experiment is intentionally small. It uses three seeds and one relatively
+simple MiniGrid environment. The result supports a narrower claim: tuned Adaptive
+RND improves early exploration efficiency here, but it does not demonstrate broad
+superiority across harder environments, more seeds, or all hyperparameter choices.
+
+The main comparison also uses different intrinsic coefficients:
+
+- Standard RND: `intrinsic_coeff=0.01`
+- Adaptive RND: `intrinsic_coeff=0.001`
+
+Because Adaptive RND changes the scale and persistence of intrinsic rewards, it
+requires separate tuning. A stronger fairness ablation would compare:
+
+| Method | Intrinsic coeff |
+| --- | ---: |
+| Standard RND | `0.001` |
+| Standard RND | `0.01` |
+| Adaptive RND | `0.001` |
+| Adaptive RND | `0.01` |
 
 ## Experiment Timeline
 
@@ -139,12 +181,15 @@ overpowering PPO's task-learning signal.
 2. Implemented Standard RND in `exploration/rnd/standard.py`.
 
 3. Implemented Adaptive RND in `exploration/rnd/adaptive.py`, with periodic
-   partial predictor resets controlled by:
+   partial resets of the predictor projection head controlled by:
 
    ```yaml
    reset_interval: 25000
    reset_ratio: 0.5
    ```
+
+   In this setting, `reset_ratio=0.5` resets the final linear layer of the
+   three-layer predictor head.
 
 4. Added observation normalization:
 
@@ -157,9 +202,9 @@ overpowering PPO's task-learning signal.
    `intrinsic_coeff=0.01` failed, and Adaptive RND with `intrinsic_coeff=0.001`
    solved the task.
 
-6. Ran the high-value 3-seed comparison with seeds 0, 1, and 2.
+6. Ran the 3-seed comparison with seeds 0, 1, and 2.
 
-7. Aggregated final success rate and first success step as mean +/- std.
+7. Aggregated final success rate and first-success step as mean +/- std.
 
 ## Reproducing The Multi-Seed Experiment
 
@@ -202,11 +247,15 @@ python scripts/plot_rnd_results.py --runs "Std RND obsnorm=runs/std_rnd_obsnorm_
 
 ## Conclusion
 
-Adaptive RND with `intrinsic_coeff=0.001` and `reset_ratio=0.5` outperforms Standard RND in exploration efficiency on `MiniGrid-MultiRoom-N2-S4-v0`. Across 3 seeds, it reaches first success at step **1536 ± 1221** vs Standard RND at **8533 ± 9570** — roughly 5× faster on average, with lower variance.
+Adaptive RND improves early exploration efficiency in this small-scale MiniGrid
+setting, as measured by first-success step, while achieving the same final
+success rate as Standard RND. Across three seeds, tuned Adaptive RND reaches
+first success at step `1536 +/- 1221`, compared with Standard RND at
+`8533 +/- 9570`.
 
-The key insight is that periodic predictor resets maintain novelty signal throughout training, preventing the exploration collapse that limits Standard RND. However, this only works when the intrinsic coefficient is tuned down: the refreshed bonus is strong enough to dominate policy learning at `coeff=0.01`, but remains beneficial at `coeff=0.001`.
-
-Both methods achieve 100% final success rate, so the advantage of Adaptive RND is **sample efficiency**, not final performance.
+The result should be read as evidence for the usefulness of periodic late-head
+predictor resets under a tuned intrinsic coefficient, not as a claim that
+Adaptive RND is universally better than Standard RND.
 
 ## Setup
 
