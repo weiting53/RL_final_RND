@@ -1,0 +1,9 @@
+group,run,final_success_rate,first_success_step
+Std RND obsnorm,runs/std_rnd_obsnorm_n2_seed0,1.0,6144.0
+Std RND obsnorm,runs/std_rnd_obsnorm_n2_seed1,1.0,384.0
+Std RND obsnorm,runs/std_rnd_obsnorm_n2_seed2,1.0,19072.0
+Std RND obsnorm mean_std,,1.000000 +/- 0.000000,8533.3 +/- 9570.4
+Adaptive coeff 0.001,runs/adaptive_25k_obsnorm_n2_seed0_coeff001,1.0,2816.0
+Adaptive coeff 0.001,runs/adaptive_25k_obsnorm_n2_seed1_coeff001,1.0,1408.0
+Adaptive coeff 0.001,runs/adaptive_25k_obsnorm_n2_seed2_coeff001,1.0,384.0
+Adaptive coeff 0.001 mean_std,,1.000000 +/- 0.000000,1536.0 +/- 1221.0

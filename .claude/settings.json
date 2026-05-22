@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//c/Users/weiting/anaconda3/envs/icm/**)",
+      "Read(//c/Users/weiting/miniconda3/envs/icm/**)",
+      "Bash(python -c \"import matplotlib\")",
+      "Bash(pip install *)",
+      "Bash(python -c \"import matplotlib; print\\('matplotlib ok'\\)\")",
+      "Bash(find /c/Users/weiting -name \"python.exe\" 2>/dev/null | head -20)",
+      "Read(//c/Users/weiting/**)",
+      "Bash(ls /c/Users/weiting/miniconda3/ 2>/dev/null || ls /c/Users/weiting/anaconda3/ 2>/dev/null || ls /c/ProgramData/miniconda3/envs/ 2>/dev/null || echo \"searching...\")",
+      "Read(//c/ProgramData/miniconda3/envs//**)",
+      "Read(//c/ProgramData/anaconda3/**)",
+      "Read(//c/ProgramData/miniconda3//**)",
+      "Bash(/c/ProgramData/miniconda3/Scripts/conda.exe env *)",
+      "Bash(/c/ProgramData/miniconda3/python.exe -c \"import matplotlib; print\\('ok'\\)\")",
+      "Bash(/c/ProgramData/miniconda3/python.exe scripts/plot_multiseed_rnd_results.py --groups \"Std RND obsnorm=runs/std_rnd_obsnorm_n2_seed0,runs/std_rnd_obsnorm_n2_seed1,runs/std_rnd_obsnorm_n2_seed2\" \"Adaptive coeff 0.001=runs/adaptive_25k_obsnorm_n2_seed0_coeff001,runs/adaptive_25k_obsnorm_n2_seed1_coeff001,runs/adaptive_25k_obsnorm_n2_seed2_coeff001\" --output-prefix obsnorm_multiseed)"
+    ]
+  }
+}
