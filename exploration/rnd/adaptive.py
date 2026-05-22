@@ -23,9 +23,9 @@ class AdaptiveRND(StandardRND):
         encoder: Encoder template created by ``make_encoder``.
         feature_dim: Output dimension of RND features.
         reset_interval: Number of intrinsic reward calls between resets.
-        reset_ratio: Fraction of predictor head linear layers to reset. The
-            implementation clamps this to the last one or two layers so the
-            predictor keeps its learned base representation.
+        reset_ratio: Fraction of predictor head linear layers to reset. With
+            the default 0.5 and a three-linear-layer head, this resets only the
+            final layer. Larger ratios can reset the last two layers.
     """
 
     def __init__(
@@ -34,8 +34,15 @@ class AdaptiveRND(StandardRND):
         feature_dim: Optional[int] = None,
         reset_interval: int = 50_000,
         reset_ratio: float = 0.5,
+        obs_norm: bool = True,
+        obs_clip: float = 5.0,
     ):
-        super().__init__(encoder=encoder, feature_dim=feature_dim)
+        super().__init__(
+            encoder=encoder,
+            feature_dim=feature_dim,
+            obs_norm=obs_norm,
+            obs_clip=obs_clip,
+        )
         self.reset_interval = int(reset_interval)
         self.reset_ratio = float(reset_ratio)
         self.step_count = 0
@@ -56,7 +63,7 @@ class AdaptiveRND(StandardRND):
         linear_layers = [
             layer for layer in self.predictor_network.head if isinstance(layer, nn.Linear)
         ]
-        n_reset = math.ceil(len(linear_layers) * self.reset_ratio)
+        n_reset = math.floor(len(linear_layers) * self.reset_ratio)
         n_reset = max(1, min(2, n_reset, len(linear_layers)))
 
         for layer in linear_layers[-n_reset:]:

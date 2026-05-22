@@ -49,6 +49,8 @@ def load_agent(checkpoint_path: str, config_path: str, device: str, eval_seed: i
         rnd_kwargs = dict(
             encoder=encoder,
             feature_dim=icm_cfg.get("feature_dim", encoder.feature_dim),
+            obs_norm=icm_cfg.get("obs_norm", True),
+            obs_clip=float(icm_cfg.get("obs_clip", 5.0)),
         )
         if icm_cfg["type"] == "rnd_standard":
             icm = StandardRND(**rnd_kwargs)

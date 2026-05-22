@@ -7,6 +7,7 @@ Usage:
 """
 
 import argparse
+import csv
 import logging
 import os
 import time
@@ -46,6 +47,8 @@ def build_exploration_module(cfg: dict, encoder, action_dim: int, is_discrete: b
         rnd_kwargs = dict(
             encoder=encoder,
             feature_dim=icm_cfg.get("feature_dim", encoder.feature_dim),
+            obs_norm=icm_cfg.get("obs_norm", True),
+            obs_clip=_as_float(icm_cfg.get("obs_clip"), 5.0),
         )
         if icm_type == "rnd_standard":
             return StandardRND(**rnd_kwargs)
@@ -92,6 +95,8 @@ def main():
     parser.add_argument("--log_dir", type=str, default=None)
     parser.add_argument("--reset_interval", type=int, default=None)
     parser.add_argument("--reset_ratio", type=float, default=None)
+    parser.add_argument("--intrinsic_coeff", type=float, default=None)
+    parser.add_argument("--obs_norm", action=argparse.BooleanOptionalAction, default=None)
     args = parser.parse_args()
 
     overrides = {}
@@ -107,6 +112,10 @@ def main():
         overrides["icm.reset_interval"] = args.reset_interval
     if args.reset_ratio is not None:
         overrides["icm.reset_ratio"] = args.reset_ratio
+    if args.intrinsic_coeff is not None:
+        overrides["icm.intrinsic_coeff"] = args.intrinsic_coeff
+    if args.obs_norm is not None:
+        overrides["icm.obs_norm"] = args.obs_norm
 
     cfg = load_config(args.config, overrides)
 
@@ -170,7 +179,28 @@ def main():
     n_updates = total_steps // n_steps
     steps_done = 0
     ep_returns = []
+    ep_lengths = []
     first_success_step = None
+    metrics_path = os.path.join(log_dir, "metrics.csv")
+    metrics_file = open(metrics_path, "w", newline="")
+    metrics_writer = csv.DictWriter(
+        metrics_file,
+        fieldnames=[
+            "update",
+            "steps",
+            "intrinsic_reward_mean",
+            "intrinsic_reward_raw_mean",
+            "success_rate",
+            "episode_return_mean",
+            "episode_length_mean",
+            "pg_loss",
+            "vf_loss",
+            "icm_loss",
+            "reset_count",
+            "rnd_step",
+        ],
+    )
+    metrics_writer.writeheader()
 
     # Log header once
     is_vw = icm_type == "vw"
@@ -194,30 +224,60 @@ def main():
         else:
             agent.intrinsic_coeff = base_intrinsic_coeff
 
-        rollout = agent.collect_rollout(env, episode_returns=ep_returns)
+        rollout = agent.collect_rollout(
+            env, episode_returns=ep_returns, episode_lengths=ep_lengths
+        )
         update_info = agent.update(rollout)
         steps_done += n_steps
 
+        recent = ep_returns[-20:] if ep_returns else []
+        recent_lengths = ep_lengths[-20:] if ep_lengths else []
+        ep_ret_mean = sum(recent) / len(recent) if recent else float("nan")
+        success_rate = sum(r > 0 for r in recent) / len(recent) if recent else float("nan")
+        ep_len_mean = (
+            sum(recent_lengths) / len(recent_lengths) if recent_lengths else float("nan")
+        )
+        reset_count = icm.reset_count if is_adaptive_rnd else 0
+        rnd_step = icm.step_count if is_adaptive_rnd else 0
+
+        writer.add_scalar("train/intrinsic_coeff", agent.intrinsic_coeff, steps_done)
+        writer.add_scalar("train/pg_loss", update_info["pg_loss"], steps_done)
+        writer.add_scalar("train/vf_loss", update_info["vf_loss"], steps_done)
+        writer.add_scalar("train/icm_loss", update_info["icm_loss"], steps_done)
+        writer.add_scalar("train/ent_loss", update_info["ent_loss"], steps_done)
+        writer.add_scalar("train/intr_reward", update_info.get("intr_reward_mean", 0), steps_done)
+        writer.add_scalar(
+            "train/intr_reward_raw",
+            update_info.get("intr_reward_raw_mean", 0),
+            steps_done,
+        )
+        metrics_writer.writerow(
+            {
+                "update": update,
+                "steps": steps_done,
+                "intrinsic_reward_mean": update_info.get("intr_reward_mean", 0),
+                "intrinsic_reward_raw_mean": update_info.get("intr_reward_raw_mean", 0),
+                "success_rate": success_rate,
+                "episode_return_mean": ep_ret_mean,
+                "episode_length_mean": ep_len_mean,
+                "pg_loss": update_info["pg_loss"],
+                "vf_loss": update_info["vf_loss"],
+                "icm_loss": update_info["icm_loss"],
+                "reset_count": reset_count,
+                "rnd_step": rnd_step,
+            }
+        )
+        metrics_file.flush()
+
+        if recent:
+            writer.add_scalar("train/ep_return_mean", ep_ret_mean, steps_done)
+            writer.add_scalar("train/ep_success_rate", success_rate, steps_done)
+            writer.add_scalar("train/ep_length_mean", ep_len_mean, steps_done)
+            if first_success_step is None and any(r > 0 for r in ep_returns):
+                first_success_step = steps_done
+                logger.info(f"*** FIRST SUCCESS at step {steps_done:,} ***")
+
         if update % log_freq == 0:
-            # TensorBoard
-            writer.add_scalar("train/intrinsic_coeff", agent.intrinsic_coeff, steps_done)
-            writer.add_scalar("train/pg_loss", update_info["pg_loss"], steps_done)
-            writer.add_scalar("train/vf_loss", update_info["vf_loss"], steps_done)
-            writer.add_scalar("train/icm_loss", update_info["icm_loss"], steps_done)
-            writer.add_scalar("train/ent_loss", update_info["ent_loss"], steps_done)
-            writer.add_scalar("train/intr_reward", update_info.get("intr_reward_mean", 0), steps_done)
-
-            recent = ep_returns[-20:] if ep_returns else []
-            ep_ret_mean   = sum(recent) / len(recent) if recent else float("nan")
-            success_rate  = sum(r > 0 for r in recent) / len(recent) if recent else float("nan")
-
-            if recent:
-                writer.add_scalar("train/ep_return_mean", ep_ret_mean, steps_done)
-                writer.add_scalar("train/ep_success_rate", success_rate, steps_done)
-                if first_success_step is None and any(r > 0 for r in ep_returns):
-                    first_success_step = steps_done
-                    logger.info(f"*** FIRST SUCCESS at step {steps_done:,} ***")
-
             # File log
             line = (
                 f"{steps_done:>9,} | {success_rate*100:>7.1f}% | {ep_ret_mean:>7.3f} | "
@@ -271,6 +331,7 @@ def main():
         )
 
     print(f"Done in {elapsed:.0f}s. Log: {log_dir}/train.log")
+    metrics_file.close()
     writer.close()
     env.close()
 

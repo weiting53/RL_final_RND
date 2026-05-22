@@ -13,6 +13,8 @@ icm:
   lr: 1e-4
   intrinsic_coeff: 0.01
   normalize_intrinsic: true
+  obs_norm: true
+  obs_clip: 5.0
 
 ppo:
   lr: 2.5e-4

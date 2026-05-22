@@ -124,15 +124,21 @@ class PPO(BaseAlgorithm):
     # ------------------------------------------------------------------
 
     def collect_rollout(
-        self, env, icm: Optional[nn.Module] = None, episode_returns: Optional[list] = None
+        self,
+        env,
+        icm: Optional[nn.Module] = None,
+        episode_returns: Optional[list] = None,
+        episode_lengths: Optional[list] = None,
     ) -> Dict[str, Any]:
         icm = icm or self.icm
         obs_list, act_list, rew_list, done_list, val_list, logp_list = [], [], [], [], [], []
         next_obs_list = []
         intr_rewards = []
+        raw_intr_rewards = []
 
         obs, _ = env.reset()
         ep_ret = 0.0
+        ep_len = 0
         for _ in range(self.n_steps):
             obs_t = self._to_tensor(obs).unsqueeze(0)
             with torch.no_grad():
@@ -148,6 +154,7 @@ class PPO(BaseAlgorithm):
             )
             done = terminated or truncated
             ep_ret += reward
+            ep_len += 1
 
             obs_list.append(obs)
             act_list.append(act)
@@ -163,6 +170,7 @@ class PPO(BaseAlgorithm):
                 with torch.no_grad():
                     intr, _, _ = icm(obs_t, action_t, obs_t2)
                 intr_val = intr.item()
+                raw_intr_rewards.append(intr_val)
                 if self._intr_rms is not None:
                     self._intr_rms.update(intr_val)
                     intr_val = self._intr_rms.normalize(intr_val)
@@ -174,7 +182,10 @@ class PPO(BaseAlgorithm):
             if done:
                 if episode_returns is not None:
                     episode_returns.append(ep_ret)
+                if episode_lengths is not None:
+                    episode_lengths.append(ep_len)
                 ep_ret = 0.0
+                ep_len = 0
                 obs, _ = env.reset()
             else:
                 obs = next_obs
@@ -196,6 +207,9 @@ class PPO(BaseAlgorithm):
             "advantages": advantages,
             "log_probs": np.array(logp_list),
             "intr_reward_mean": float(np.mean(intr_rewards)) if intr_rewards else 0.0,
+            "intr_reward_raw_mean": (
+                float(np.mean(raw_intr_rewards)) if raw_intr_rewards else 0.0
+            ),
         }
 
     # ------------------------------------------------------------------
@@ -269,6 +283,7 @@ class PPO(BaseAlgorithm):
             "ent_loss": total_ent / denom,
             "icm_loss": total_icm / denom,
             "intr_reward_mean": rollout.get("intr_reward_mean", 0.0),
+            "intr_reward_raw_mean": rollout.get("intr_reward_raw_mean", 0.0),
         }
 
     # ------------------------------------------------------------------
@@ -306,4 +321,4 @@ class PPO(BaseAlgorithm):
         state = torch.load(path, map_location=self.device)
         self.ac.load_state_dict(state["ac"])
         if self.icm is not None and "icm" in state:
-            self.icm.load_state_dict(state["icm"])
+            self.icm.load_state_dict(state["icm"], strict=False)
